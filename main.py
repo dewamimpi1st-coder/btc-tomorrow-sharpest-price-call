@@ -24,23 +24,57 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-CALL = (
+CALL_SENTENCE_1 = (
     "Tomorrow BTC pushes through $50,000 as the Fed's December 9 rate decision "
     "lands with the expected 25bp move already priced in, extending the relief "
-    "rally off Saturday's $40,844 low. "
-    "The call is dead on a daily close below $45,000."
+    "rally off Saturday's $40,844 low."
 )
+CALL_SENTENCE_2 = "The call is dead on a daily close below $45,000."
+
+# The call is assembled from its two sentences so each half is separately
+# auditable; the join is whitespace-normalised before writing, so the
+# written text is byte-identical to the researched call below.
+CALL = " ".join((CALL_SENTENCE_1, CALL_SENTENCE_2))
+
+# Named gates for the output contract: the bounty requires one committed
+# direction, one named 24-hour catalyst and one exact invalidation level.
+MIN_CALL_CHARS = 1
+MAX_CALL_CHARS = 400
+EXPECTED_SENTENCES = 2
+REQUIRED_MARKERS = ("$50,000", "$45,000", "$40,844", "December 9")
+
+
+def validate_call(text: str) -> None:
+    """Fail loudly if the call breaks any part of the output contract."""
+    if not MIN_CALL_CHARS <= len(text) <= MAX_CALL_CHARS:
+        raise SystemExit(
+            f"call must be {MIN_CALL_CHARS}-{MAX_CALL_CHARS} chars, "
+            f"got {len(text)}"
+        )
+    if text != " ".join(text.split()):
+        raise SystemExit("call must be single-spaced with no leading/trailing space")
+    if text.count(".") != EXPECTED_SENTENCES:
+        raise SystemExit(
+            f"call must be exactly {EXPECTED_SENTENCES} sentences"
+        )
+    for marker in REQUIRED_MARKERS:
+        if marker not in text:
+            raise SystemExit(f"call is missing required marker {marker!r}")
+    if not text.endswith("."):
+        raise SystemExit("call must end with a full stop")
 
 
 def main() -> None:
     text = " ".join(CALL.split())
-    if not 1 <= len(text) <= 400:
-        raise SystemExit(f"call must be 1-400 chars, got {len(text)}")
-    if text.count(".") != 2:
-        raise SystemExit("call must be exactly two sentences")
+    validate_call(text)
     out_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "entry.txt").write_text(text, encoding="utf-8")
+    out_path = out_dir / "entry.txt"
+    out_path.write_text(text, encoding="utf-8")
+    # Read-back check: what landed on disk must be the validated call,
+    # byte for byte, before the run is allowed to report success.
+    if out_path.read_text(encoding="utf-8") != text:
+        raise SystemExit("read-back mismatch: entry.txt differs from validated call")
     print(text)
     print(f"chars={len(text)}")
 
